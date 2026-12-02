@@ -15,6 +15,24 @@
         return;
     }
 
+    // Once per ten minutes per browser. The script is injected into pages
+    // that are deliberately not cached, so a visitor reloading a page could
+    // fire the same request again and again while the run is still pending.
+    var KEY = 'modernMsppFallbackAt';
+    var WINDOW = 600000;
+
+    try {
+        var last = parseInt(window.sessionStorage.getItem(KEY) || '0', 10);
+
+        if (last && (Date.now() - last) < WINDOW) {
+            return;
+        }
+
+        window.sessionStorage.setItem(KEY, String(Date.now()));
+    } catch (e) {
+        /* Storage can be blocked; then the request still happens once. */
+    }
+
     try {
         window.fetch(config.url, {
             method: 'POST',

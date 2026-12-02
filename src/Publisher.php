@@ -15,6 +15,13 @@ final class Publisher
     public const FALLBACK_MULTIPLIER = 1.1;
     public const DEFAULT_FREQUENCY   = 900;
 
+    /** Option holding the last loopback attempt, and its lock window. */
+    public const OPTION_LOOP_LOCK    = 'modern_mspp_loop_lock';
+    public const LOOP_LOCK_TTL       = 120;
+
+    /** Seconds before the next batch continues after a full one. */
+    public const CONTINUE_DELAY      = 5;
+
     /**
      * The inline fallback source, read once per request.
      *
@@ -137,6 +144,14 @@ final class Publisher
             return;
         }
 
+        // One attempt per window. Without this every request that found the
+        // run stale fired its own non-blocking POST — a burst of traffic
+        // produced a burst of self-requests, all answered with the same
+        // empty success.
+        if (! $this->acquire_loop_lock()) {
+            return;
+        }
+
         wp_remote_post(
             add_query_arg('action', self::ACTION, admin_url('admin-ajax.php')),
             [
@@ -207,7 +222,12 @@ final class Publisher
         // Resetting before the loop would let a second request claim the
         // run and select the same not-yet-published rows again.
         if (count($ids) >= self::BATCH_LIMIT) {
-            update_option(self::OPTION_LAST_RUN, 0);
+            // Continue soon, but not instantly: a zero timestamp made every
+            // request in flight eligible again at once.
+            update_option(
+                self::OPTION_LAST_RUN,
+                time() - $this->frequency() + self::CONTINUE_DELAY
+            );
         }
     }
 
@@ -326,5 +346,28 @@ final class Publisher
         wp_cache_delete('notoptions', 'options');
 
         return true;
+    }
+
+    /**
+     * Takes the loopback lock, or refuses when another attempt owns it.
+     *
+     * The lock is an option with an expiry checked on read, not a transient:
+     * the check must survive an object-cache flush during a busy update.
+     */
+    private function acquire_loop_lock(): bool
+    {
+        if (add_option(self::OPTION_LOOP_LOCK, time(), '', false)) {
+            return true;
+        }
+
+        $started = (int) get_option(self::OPTION_LOOP_LOCK, 0);
+
+        if ($started > 0 && (time() - $started) > self::LOOP_LOCK_TTL) {
+            delete_option(self::OPTION_LOOP_LOCK);
+
+            return (bool) add_option(self::OPTION_LOOP_LOCK, time(), '', false);
+        }
+
+        return false;
     }
 }
