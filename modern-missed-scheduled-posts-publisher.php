@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Modern Missed Scheduled Posts Publisher
  * Description:       Catches scheduled posts that have been missed and publishes them.
- * Version:           1.2.0
+ * Version:           1.2.1
  * Requires at least: 7.0
  * Tested up to:      7.1
  * Requires PHP:      8.1
